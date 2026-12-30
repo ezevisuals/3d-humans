@@ -1,0 +1,12 @@
+{
+  "name": "ezevisuals",
+  "description": "Skills de video de ezevisuals.",
+  "owner": { "name": "ezevisuals" },
+  "plugins": [
+    {
+      "name": "3d-humans",
+      "source": "./",
+      "description": "De una idea a un video vertical con humanos 3D: guion, voz, animación en Blender, subtítulos y MP4 final."
+    }
+  ]
+}

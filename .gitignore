@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.blend1
+# proyectos y videos: cada uno guarda los suyos fuera del repositorio
+salida/
+*.mp4
+*.mov
+*.wav
+*.mp3
+# claves y configuración personal: van en ~/.3d-humans/, nunca acá
+config.json
+claves.json
+.env*
