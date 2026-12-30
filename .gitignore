@@ -11,3 +11,5 @@ salida/
 config.json
 claves.json
 .env*
+*.key
+*.pem

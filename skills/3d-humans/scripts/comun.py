@@ -6,7 +6,6 @@ Nada personal vive en la carpeta de la skill. Todo queda en la carpeta del usuar
     venv/         Python con lo necesario · voces/ modelos de voz gratis · blender/ y blender_datos/ si los instaló configurar.py"""
 import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -35,8 +34,9 @@ def guardar(n, cambios):
     CASA.mkdir(parents=True, exist_ok=True)
     f = CASA / n
     d = {**_leer(n), **cambios}
-    if n == "claves.json" and not f.exists():                   # solo la puede leer el usuario
+    if n == "claves.json":                                      # solo la puede leer el usuario, también si el archivo ya estaba
         f.touch(mode=0o600)
+        f.chmod(0o600)
     f.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf8")
 
 
@@ -46,6 +46,21 @@ VARIABLE = dict(assemblyai="ASSEMBLYAI_API_KEY", elevenlabs="ELEVENLABS_API_KEY"
 def clave(servicio):
     """Clave de un servicio o None. Nunca se imprime."""
     return os.environ.get(VARIABLE[servicio]) or _leer("claves.json").get(servicio)
+
+
+def entorno(**mas):
+    """Variables para los programas de afuera (Blender, ffmpeg, pip…): las mismas, sin las claves."""
+    return {**{k: v for k, v in os.environ.items() if k not in VARIABLE.values()}, **mas}
+
+
+def programa(n):
+    """Ruta de un programa instalado. Como shutil.which, pero nunca uno suelto en la carpeta actual: podría venir con un proyecto ajeno."""
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        d = Path(d.strip('"'))
+        f = d / (n + ".exe" if WIN else n)
+        if d.is_absolute() and d.resolve() != Path.cwd() and f.is_file() and os.access(f, os.X_OK):
+            return str(f)
+    return None
 
 
 def pedir_clave(servicio):
@@ -66,7 +81,7 @@ def en_venv():
 
 
 def ffmpeg():
-    f = config().get("ffmpeg") or shutil.which("ffmpeg")
+    f = config().get("ffmpeg") or programa("ffmpeg")
     if f and Path(f).exists():
         return str(f)
     try:
@@ -77,7 +92,7 @@ def ffmpeg():
 
 
 def ff(*a, entra=None, sale=False):
-    r = subprocess.run([ffmpeg(), "-y", "-v", "error", *map(str, a)], input=entra, stdout=subprocess.PIPE if sale else None)
+    r = subprocess.run([ffmpeg(), "-y", "-v", "error", *map(str, a)], input=entra, stdout=subprocess.PIPE if sale else None, env=entorno())
     if r.returncode:
         raise SystemExit("ffmpeg falló")
     return r.stdout
@@ -92,7 +107,7 @@ def blender(*a, script=None):
     b = c.get("blender")
     if not b or not Path(b).exists():
         raise SystemExit("FALTA Blender: correr scripts/configurar.py")
-    e = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    e = entorno(PYTHONDONTWRITEBYTECODE="1")
     if c.get("blender_datos"):
         e["BLENDER_USER_RESOURCES"] = c["blender_datos"]
     p = subprocess.Popen([b, "-b", "--factory-startup", *(["-P", str(script)] if script else []), *map(str, a)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=e)

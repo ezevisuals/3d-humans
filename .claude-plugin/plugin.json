@@ -1,7 +1,7 @@
 {
   "name": "3d-humans",
   "description": "De una idea a un video vertical con humanos 3D: guion, voz, animación en Blender, subtítulos y MP4 final.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": { "name": "ezevisuals", "url": "https://github.com/ezevisuals" },
   "homepage": "https://github.com/ezevisuals/3d-humans",
   "repository": "https://github.com/ezevisuals/3d-humans",

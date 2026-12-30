@@ -38,6 +38,13 @@ La skill te pregunta de dónde querés sacar la voz y los tiempos, te dice cuán
 
 Las claves de esos servicios son tuyas: las escribís vos en tu terminal, quedan solo en tu computadora (`~/.3d-humans/claves.json`) y no pasan por el chat. Este repositorio no trae ninguna.
 
+## Seguridad
+
+- Las claves nunca se guardan en la skill ni en los proyectos, y solo se le mandan al servicio que corresponde.
+- Blender, su complemento y los personajes se bajan de sus sitios oficiales, y se instalan solo si son exactamente los archivos esperados (SHA-256).
+- **Un proyecto es un programa**: `guion.py` se ejecuta en tu computadora. No corras el de otra persona sin leerlo antes.
+- Si le mandás un video a alguien, alcanza con el MP4. La carpeta del proyecto tiene tu voz y tus fotos.
+
 ## Qué necesitás
 
 - Una placa de video. Está probado en Windows 11 con una RTX 3060. En Linux y Mac debería andar igual, pero todavía no está probado (en Mac, Blender se instala a mano).

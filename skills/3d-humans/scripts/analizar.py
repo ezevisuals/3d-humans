@@ -16,7 +16,7 @@ A = [a for a in sys.argv[1:] if not a.startswith("--")]
 v = Path(A[0]).resolve()
 d = Path(A[1]) if len(A) > 1 else v.with_name(v.stem + "_analisis")
 d.mkdir(parents=True, exist_ok=True)
-i = subprocess.run([C.ffmpeg(), "-hide_banner", "-i", str(v)], stderr=subprocess.PIPE).stderr.decode("utf8", "replace")
+i = subprocess.run([C.ffmpeg(), "-hide_banner", "-i", str(v)], stderr=subprocess.PIPE, env=C.entorno()).stderr.decode("utf8", "replace")
 fps = float(re.search(r"([\d.]+) fps", i)[1])
 h, m, s = map(float, re.search(r"Duration: (\d+):(\d+):([\d.]+)", i).groups())
 dur = h * 3600 + m * 60 + s

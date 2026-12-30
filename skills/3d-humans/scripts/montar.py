@@ -46,7 +46,7 @@ def audio(p, n):
     if abs(x).max() < 1e-4:
         C.ff(*cr, "-ac", 2, f, entra=x.tobytes())
         return f
-    r = subprocess.run([C.ffmpeg(), "-hide_banner", *map(str, cr), "-af", "loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-"], input=x.tobytes(), stderr=subprocess.PIPE).stderr.decode("utf8", "replace")
+    r = subprocess.run([C.ffmpeg(), "-hide_banner", *map(str, cr), "-af", "loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-"], input=x.tobytes(), stderr=subprocess.PIPE, env=C.entorno()).stderr.decode("utf8", "replace")
     d = json.loads(re.search(r"\{[^{}]*\}\s*$", r[:r.rindex("}") + 1])[0])
     C.ff(*cr, "-af", "loudnorm=I=-14:TP=-1.5:LRA=11:linear=true:" + ":".join(f"measured_{a}={d[b]}" for a, b in (("I", "input_i"), ("TP", "input_tp"), ("LRA", "input_lra"), ("thresh", "input_thresh"))) + f":offset={d['target_offset']},aresample={K},afade=t=out:st={max(0, n / 30 - .05):.4f}:d=0.05", "-ac", 2, f, entra=x.tobytes())
     return f
@@ -54,7 +54,7 @@ def audio(p, n):
 
 def abre(ruta, w, h, wav, crf):
     return subprocess.Popen([C.ffmpeg(), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", "30", "-i", "-", "-i", str(wav), "-map", "0:v", "-map", "1:a", "-shortest", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "slow", "-crf", str(crf),
-                             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", str(ruta)], stdin=subprocess.PIPE)
+                             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", str(ruta)], stdin=subprocess.PIPE, env=C.entorno())
 
 
 def nombre(p):

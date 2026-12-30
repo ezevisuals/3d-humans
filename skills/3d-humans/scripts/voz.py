@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -37,14 +38,24 @@ def escribir(x, ruta, k=K):
     C.ff("-f", "f32le", "-ar", k, "-ac", 1, "-i", "-", "-c:a", "pcm_s16le", ruta, entra=np.asarray(x, np.float32).tobytes())
 
 
-def http(url, datos=None, cab=None, crudo=False):
+class SinDesvios(urllib.request.HTTPRedirectHandler):
+    """Si el servicio manda a otra dirección, no se sigue: la clave viajaría también."""
+    def redirect_request(s, *a):
+        return None
+
+
+RED = urllib.request.build_opener(SinDesvios)
+
+
+def http(url, datos=None, cab=None):
     try:
-        r = urllib.request.urlopen(urllib.request.Request(url, data=datos, headers={"User-Agent": "3d-humans", **(cab or {})}), timeout=300)
-        b = r.read()
-        return b if crudo else json.loads(b)
+        r = RED.open(urllib.request.Request(url, data=datos, headers={"User-Agent": "3d-humans", **(cab or {})}), timeout=300)
+        return json.loads(r.read())
     except urllib.error.HTTPError as e:
-        t = e.read().decode("utf8", "replace")[:300]
-        raise SystemExit(f"{url.split('/')[2]} respondió {e.code}: " + ("la clave no es válida" if e.code == 401 else t))
+        t = e.read().decode("utf8", "replace")
+        for c in (cab or {}).values():                          # por si el servicio repite la clave en el error
+            t = t.replace(c, "***")
+        raise SystemExit(f"{url.split('/')[2]} respondió {e.code}: " + ("la clave no es válida" if e.code == 401 else t[:300]))
 
 
 # ------------------------------------------------------------------ de dónde sale la voz
@@ -67,7 +78,7 @@ def piper(texto, v):
     n = v.get("voz", "es_MX-claude-high")
     if not (d / (n + ".onnx")).exists():
         print("Descargando la voz", n, "(~60 MB)…", flush=True)
-        subprocess.run([sys.executable, "-W", "ignore", "-m", _piper().__name__ + ".download_voices", "--data-dir", str(d), n], check=True)
+        subprocess.run([sys.executable, "-I", "-W", "ignore", "-m", _piper().__name__ + ".download_voices", "--data-dir", str(d), n], check=True, env=C.entorno())
     PiperVoice, SynthesisConfig = _piper().PiperVoice, _piper().SynthesisConfig
     m = PiperVoice.load(str(d / (n + ".onnx")))
     L = [np.frombuffer(q.audio_int16_bytes, np.int16) for q in m.synthesize(texto, syn_config=SynthesisConfig(length_scale=v.get("largo", 1.), noise_w_scale=v.get("varia", .8)))]
@@ -84,7 +95,7 @@ def elevenlabs(texto, v):
         r = http("https://api.elevenlabs.io/v1/voices", cab={"xi-api-key": k})
         raise SystemExit("Elegir una voz en VOZ=dict(modo=\"elevenlabs\", voz=\"ID\"):\n" + "\n".join(f"  {q['voice_id']}  {q['name']}" for q in r["voices"]))
     c = dict(text=texto, model_id=v.get("modelo", "eleven_multilingual_v2"), voice_settings=v.get("ajustes", dict(stability=.45, similarity_boost=.8)))
-    r = http(f"https://api.elevenlabs.io/v1/text-to-speech/{v['voz']}/with-timestamps?output_format=mp3_44100_128", json.dumps(c).encode(), {"xi-api-key": k, "Content-Type": "application/json"})
+    r = http(f"https://api.elevenlabs.io/v1/text-to-speech/{urllib.parse.quote(v['voz'], safe='')}/with-timestamps?output_format=mp3_44100_128", json.dumps(c).encode(), {"xi-api-key": k, "Content-Type": "application/json"})
     x = np.frombuffer(C.ff("-i", "-", "-ac", 1, "-ar", K, "-f", "f32le", "-", entra=base64.b64decode(r["audio_base64"]), sale=True), np.float32).copy()
     a, P, w = r["alignment"], [], None                          # ya trae el tiempo de cada letra
     for q, i, f in zip(a["characters"], a["character_start_times_seconds"], a["character_end_times_seconds"]):
@@ -188,7 +199,7 @@ def alinear(P, texto):
 
 def main():
     if "--voces" in sys.argv:
-        s = subprocess.run([sys.executable, "-W", "ignore", "-m", _piper().__name__ + ".download_voices"], capture_output=True, text=True).stdout.split()
+        s = subprocess.run([sys.executable, "-I", "-W", "ignore", "-m", _piper().__name__ + ".download_voices"], capture_output=True, text=True, env=C.entorno()).stdout.split()
         print("\n".join(q for q in s if q.startswith("es")))
         return
     p = PR.Proyecto(sys.argv[1])

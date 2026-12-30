@@ -8,10 +8,10 @@
     python configurar.py --blender RUTA                      usar un Blender que ya está instalado"""
 import argparse
 import getpass
+import hashlib
 import os
 import platform
 import re
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -22,19 +22,32 @@ from pathlib import Path
 import comun as C
 
 BLENDER_V, MINIMO = "5.3.0", (5, 3)                          # la versión con la que está probado
-MPFB = "https://extensions.blender.org/download/sha256:c075b3e9b94b8e5556a5f03f4653602d02ea306de08126e8f55ed6dee28a2dad/add-on-mpfb-v2.0.18.zip"
+# Huella (SHA-256) de cada descarga: si lo que llega no es exactamente esto, se borra y no se instala nada
+BLENDER = dict(Windows=("windows-x64.zip", "3ac567a63d59d9934f7b9213bfb27ba05760e1fb366f8f55c381573ec3eabfa8"),
+               Linux=("linux-x64.tar.xz", "dacb8264197a3f7fda6001285a5a506fc97ee943881261c2c3bd63c882f22e05"))
+MPFB_SHA = "c075b3e9b94b8e5556a5f03f4653602d02ea306de08126e8f55ed6dee28a2dad"
+MPFB = f"https://extensions.blender.org/download/sha256:{MPFB_SHA}/add-on-mpfb-v2.0.18.zip"
+RECURSOS_SHA = "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107"
 RECURSOS = "https://files2.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip"
 PAQUETES = ["numpy", "pillow", "imageio-ffmpeg"]
 LOCAL = dict(voz=dict(piper=["piper-tts<2"]), transcripcion=dict(whisper=["faster-whisper<2"]))
 
 
-def bajar(url, dest):
-    """Descarga con avance; no repite lo que ya está completo."""
+def huella(f):
+    h = hashlib.sha256()
+    with open(f, "rb") as a:
+        while b := a.read(1 << 20):
+            h.update(b)
+    return h.hexdigest()
+
+
+def bajar(url, dest, sha):
+    """Descarga con avance y comprueba que sea el archivo oficial; no repite lo que ya está completo."""
     dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists() and huella(dest) == sha:
+        return dest
     r = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "3d-humans"}), timeout=60)
     n = int(r.headers.get("Content-Length") or 0)
-    if dest.exists() and n and dest.stat().st_size == n:
-        return dest
     t, k, ult = dest.with_suffix(".parte"), 0, 0
     with open(t, "wb") as f:
         while b := r.read(1 << 20):
@@ -43,6 +56,9 @@ def bajar(url, dest):
             if n and k * 10 // n > ult:
                 ult = k * 10 // n
                 print(f"  {dest.name}: {ult * 10}% de {n / 1e6:.0f} MB", flush=True)
+    if huella(t) != sha:
+        t.unlink()
+        raise SystemExit(f"{dest.name} no es el archivo esperado (llegó incompleto o lo cambiaron). No se instaló. Probar de nuevo; si sigue igual, avisar en https://github.com/ezevisuals/3d-humans/issues")
     t.replace(dest)
     return dest
 
@@ -50,7 +66,7 @@ def bajar(url, dest):
 # ------------------------------------------------------------------ Blender
 def version_blender(b):
     try:
-        s = subprocess.run([str(b), "--version"], capture_output=True, text=True, timeout=60).stdout
+        s = subprocess.run([str(b), "--version"], capture_output=True, text=True, timeout=60, env=C.entorno()).stdout
         m = re.search(r"Blender (\d+)\.(\d+)", s)
         return (int(m[1]), int(m[2])) if m else None
     except Exception:
@@ -58,8 +74,8 @@ def version_blender(b):
 
 
 def buscar_blender():
-    L = [C.config().get("blender"), os.environ.get("BLENDER"), shutil.which("blender")]
-    L += sorted((C.CASA / "blender").glob("*/blender*"), reverse=True) if (C.CASA / "blender").exists() else []
+    L = [C.config().get("blender"), os.environ.get("BLENDER"), C.programa("blender")]
+    L += sorted((C.CASA / "blender").glob("*/blender.exe" if C.WIN else "*/blender"), reverse=True)
     if C.WIN:
         for b in filter(None, (os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA", "") + "/Programs")):
             L += sorted(Path(b).glob("Blender Foundation/Blender*/blender.exe"), reverse=True)
@@ -75,8 +91,10 @@ def instalar_blender():
     s, m = platform.system(), platform.machine().lower()
     if s == "Darwin":
         raise SystemExit("En Mac, instalar Blender 5.3 o más nuevo desde https://www.blender.org/download/ (o: brew install --cask blender) y volver a correr esto.")
-    n = f"blender-{BLENDER_V}-" + ("windows-x64.zip" if s == "Windows" else "linux-x64.tar.xz")
-    f = bajar(f"https://download.blender.org/release/Blender{BLENDER_V.rsplit('.', 1)[0]}/{n}", C.CASA / "descargas" / n)
+    if s not in BLENDER:
+        raise SystemExit("Instalar Blender 5.3 o más nuevo desde https://www.blender.org/download/ y volver a correr esto.")
+    n, sha = f"blender-{BLENDER_V}-{BLENDER[s][0]}", BLENDER[s][1]
+    f = bajar(f"https://download.blender.org/release/Blender{BLENDER_V.rsplit('.', 1)[0]}/{n}", C.CASA / "descargas" / n, sha)
     d = C.CASA / "blender"
     d.mkdir(parents=True, exist_ok=True)
     print("  descomprimiendo Blender…", flush=True)
@@ -110,7 +128,7 @@ print("SONDA", "|".join((str(d or ""), str(bool(d and (d / "clothes" / "male_cas
 
 def sonda(b, datos=None):
     """(carpeta de datos de MPFB o "", tiene los recursos)"""
-    e = {**os.environ, **({"BLENDER_USER_RESOURCES": str(datos)} if datos else {})}
+    e = C.entorno(**({"BLENDER_USER_RESOURCES": str(datos)} if datos else {}))
     s = subprocess.run([b, "-b", "--factory-startup", "--python-expr", SONDA], capture_output=True, text=True, encoding="utf8", errors="replace", env=e).stdout
     m = re.search(r"^SONDA (.*)\|(True|False)\s*$", s, re.M)
     return (m[1], m[2] == "True") if m else ("", False)
@@ -120,17 +138,17 @@ def instalar_mpfb(b):
     """Va a una carpeta de datos propia: no toca el Blender que use la persona."""
     datos = C.CASA / "blender_datos"
     datos.mkdir(parents=True, exist_ok=True)
-    e = {**os.environ, "BLENDER_USER_RESOURCES": str(datos)}
+    e = C.entorno(BLENDER_USER_RESOURCES=str(datos))
     d, ok = sonda(b, datos)
     if not d:
-        z = bajar(MPFB, C.CASA / "descargas" / "mpfb.zip")
+        z = bajar(MPFB, C.CASA / "descargas" / "mpfb.zip", MPFB_SHA)
         r = subprocess.run([b, "-b", "--command", "extension", "install-file", "-r", "user_default", "-e", str(z)], capture_output=True, text=True, encoding="utf8", errors="replace", env=e)
         d, ok = sonda(b, datos)
         if not d:
             raise SystemExit("No se pudo instalar MPFB:\n" + (r.stdout + r.stderr)[-1500:])
         z.unlink()
     if not ok:
-        z = bajar(RECURSOS, C.CASA / "descargas" / "recursos.zip")
+        z = bajar(RECURSOS, C.CASA / "descargas" / "recursos.zip", RECURSOS_SHA)
         print("  descomprimiendo los recursos de MakeHuman…", flush=True)
         Path(d).mkdir(parents=True, exist_ok=True)
         zipfile.ZipFile(z).extractall(d)
@@ -142,12 +160,13 @@ def instalar_mpfb(b):
 
 # ------------------------------------------------------------------ Python
 def pip(*p):
-    subprocess.run([str(C.python_venv()), "-m", "pip", "install", "-q", "--disable-pip-version-check", *p], check=True)
+    """Solo paquetes ya armados (wheels): instalarlos no ejecuta código. Con -I, Python no carga nada suelto de la carpeta actual."""
+    subprocess.run([str(C.python_venv()), "-I", "-m", "pip", "install", "-q", "--disable-pip-version-check", "--only-binary=:all:", *p], check=True, env=C.entorno())
 
 
 def tiene(m):
     p = C.python_venv()
-    return p.exists() and subprocess.run([str(p), "-c", f"import {m}"], capture_output=True).returncode == 0
+    return p.exists() and subprocess.run([str(p), "-I", "-c", f"import {m}"], capture_output=True, env=C.entorno()).returncode == 0
 
 
 def estado():
@@ -199,7 +218,7 @@ def main():
             raise SystemExit("Hace falta Python 3.10 o más nuevo")
         if not C.python_venv().exists():
             print("Creando el entorno de Python…", flush=True)
-            subprocess.run([sys.executable, "-m", "venv", str(C.VENV)], check=True)
+            subprocess.run([sys.executable, "-I", "-m", "venv", str(C.VENV)], check=True, env=C.entorno())
         c = C.config()
         q = [p for p in PAQUETES if not tiene({"pillow": "PIL", "imageio-ffmpeg": "imageio_ffmpeg"}.get(p, p))]
         q += [p for k, d in LOCAL.items() for p in d.get(c.get(k), []) if not tiene({"piper-tts<2": "piper", "faster-whisper<2": "faster_whisper"}[p])]
